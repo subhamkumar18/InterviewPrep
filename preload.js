@@ -13,6 +13,19 @@ contextBridge.exposeInMainWorld("interviewAI", {
     return ipcRenderer.invoke("health");
   },
 
+  // Window controls
+  minimizeWindow: () => {
+    return ipcRenderer.invoke("window:minimize");
+  },
+
+  closeWindow: () => {
+    return ipcRenderer.invoke("window:close");
+  },
+
+  toggleWindow: () => {
+    return ipcRenderer.invoke("window:toggle");
+  },
+
   // Interview AI
   askAI: (question) => {
     return ipcRenderer.invoke("ask-ai", question);
@@ -20,6 +33,10 @@ contextBridge.exposeInMainWorld("interviewAI", {
 
   // ChatGPT browser
   chatGPT: {
+    setBounds: (bounds) => {
+      return ipcRenderer.invoke("chatgpt:set-bounds", bounds);
+    },
+
     show: () => {
       return ipcRenderer.invoke("chatgpt:show");
     },
