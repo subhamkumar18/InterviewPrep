@@ -2,7 +2,8 @@ const {
   app,
   BrowserWindow,
   WebContentsView,
-  ipcMain
+  ipcMain,
+  globalShortcut
 } = require("electron");
 
 const path = require("path");
@@ -10,12 +11,53 @@ const path = require("path");
 let mainWindow;
 let chatGPTView;
 
+function showMainWindow() {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function hideMainWindow() {
+  if (mainWindow && mainWindow.isVisible()) {
+    mainWindow.hide();
+  }
+}
+
+function toggleMainWindow() {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+
+  if (mainWindow.isVisible()) {
+    hideMainWindow();
+    return;
+  }
+
+  showMainWindow();
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 760,
-    minWidth: 800,
+    minWidth: 300,
     minHeight: 600,
+    show: true,
+    minimizable: true,
+    closable: true,
+    transparent: true,
+    backgroundColor: "#00000000",
+    vibrancy: "fullscreen-ui",
+    alwaysOnTop: true,
 
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -24,6 +66,12 @@ function createWindow() {
       sandbox: true
     }
   });
+
+  mainWindow.setAlwaysOnTop(true, "floating");
+
+  if (process.platform === "darwin") {
+    app.dock.hide();
+  }
 
   // Prevent Electron window content from appearing in screenshots/screen sharing.
   mainWindow.setContentProtection(true);
@@ -62,51 +110,9 @@ function createWindow() {
    */
   chatGPTView.setVisible(false);
 
-  /*
-   * Resize ChatGPT when Electron window changes size.
-   */
-  mainWindow.on("resize", () => {
-    updateChatGPTBounds();
-  });
-
-  mainWindow.on("maximize", () => {
-    updateChatGPTBounds();
-  });
-
-  mainWindow.on("unmaximize", () => {
-    updateChatGPTBounds();
-  });
-
   mainWindow.on("closed", () => {
     mainWindow = null;
     chatGPTView = null;
-  });
-}
-
-
-/*
- * ---------------------------------------------------------
- * Set ChatGPT View Position
- * ---------------------------------------------------------
- */
-
-function updateChatGPTBounds() {
-  if (!mainWindow || !chatGPTView) {
-    return;
-  }
-
-  const [width, height] = mainWindow.getContentSize();
-
-  /*
-   * Your sidebar is currently 250px.
-   * Your topbar is 58px.
-   */
-
-  chatGPTView.setBounds({
-    x: 250,
-    y: 58,
-    width: Math.max(0, width - 250),
-    height: Math.max(0, height - 58)
   });
 }
 
@@ -117,12 +123,34 @@ function updateChatGPTBounds() {
  * ---------------------------------------------------------
  */
 
+ipcMain.handle("chatgpt:set-bounds", (_event, bounds) => {
+  if (!mainWindow || !chatGPTView || !bounds) {
+    return { ok: false };
+  }
+
+  const values = [bounds.x, bounds.y, bounds.width, bounds.height].map(Number);
+  if (!values.every(Number.isFinite)) {
+    return { ok: false };
+  }
+
+  const [contentWidth, contentHeight] = mainWindow.getContentSize();
+  const x = Math.min(contentWidth, Math.max(0, Math.round(values[0])));
+  const y = Math.min(contentHeight, Math.max(0, Math.round(values[1])));
+  const width = Math.min(Math.round(values[2]), contentWidth - x);
+  const height = Math.min(Math.round(values[3]), contentHeight - y);
+
+  if (width <= 0 || height <= 0) {
+    return { ok: false };
+  }
+
+  chatGPTView.setBounds({ x, y, width, height });
+  return { ok: true };
+});
+
 ipcMain.handle("chatgpt:show", () => {
   if (!chatGPTView) {
     return { ok: false };
   }
-
-  updateChatGPTBounds();
 
   chatGPTView.setVisible(true);
 
@@ -282,6 +310,28 @@ ipcMain.handle("health", async () => {
   }
 });
 
+ipcMain.handle("window:minimize", () => {
+  if (mainWindow) {
+    mainWindow.minimize();
+    return { ok: true };
+  }
+
+  return { ok: false, error: "Window is not available" };
+});
+
+ipcMain.handle("window:close", () => {
+  if (mainWindow) {
+    mainWindow.close();
+    return { ok: true };
+  }
+
+  return { ok: false, error: "Window is not available" };
+});
+
+ipcMain.handle("window:toggle", () => {
+  toggleMainWindow();
+  return { ok: true };
+});
 
 /*
  * ---------------------------------------------------------
@@ -327,6 +377,28 @@ ipcMain.handle("ask-ai", async (_event, question) => {
 app.whenReady().then(() => {
   createWindow();
 
+  const shortcuts = process.platform === "darwin"
+    ? [
+        "CommandOrControl+Shift+O",
+        "CommandOrControl+Alt+O",
+        "CommandOrControl+Shift+Space"
+      ]
+    : [
+        "Control+Shift+O",
+        "Control+Alt+O",
+        "Control+Shift+Space"
+      ];
+
+  shortcuts.forEach((shortcut) => {
+    const registered = globalShortcut.register(shortcut, () => {
+      toggleMainWindow();
+    });
+
+    if (!registered) {
+      console.warn(`Failed to register shortcut: ${shortcut}`);
+    }
+  });
+
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
@@ -334,6 +406,9 @@ app.whenReady().then(() => {
   });
 });
 
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
