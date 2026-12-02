@@ -3,42 +3,13 @@ const {
   BrowserWindow,
   WebContentsView,
   ipcMain,
-  globalShortcut,
-  Tray,
-  Menu,
-  nativeImage
+  globalShortcut
 } = require("electron");
 
 const path = require("path");
 
 let mainWindow;
 let chatGPTView;
-let tray;
-
-function createTray() {
-  const iconPath = path.join(__dirname, "assets", "icon.png");
-  const trayIcon = nativeImage
-    .createFromPath(iconPath)
-    .resize({ width: 18, height: 18 });
-
-  tray = new Tray(trayIcon);
-  tray.setToolTip("Interview AI");
-
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: "Show / Hide Interview AI",
-      click: () => toggleMainWindow()
-    },
-    { type: "separator" },
-    {
-      label: "Quit",
-      click: () => app.quit()
-    }
-  ]);
-
-  tray.setContextMenu(contextMenu);
-  tray.on("click", () => toggleMainWindow());
-}
 
 function showMainWindow() {
   if (!mainWindow) {
@@ -87,7 +58,6 @@ function createWindow() {
     backgroundColor: "#00000000",
     vibrancy: "fullscreen-ui",
     alwaysOnTop: true,
-    icon: path.join(__dirname, "assets", "icon.png"),
 
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -100,7 +70,9 @@ function createWindow() {
   mainWindow.setAlwaysOnTop(true, "floating");
 
   if (process.platform === "darwin") {
-    app.dock.show();
+    app.dock.hide();
+  } else if (process.platform === "win32") {
+    mainWindow.setSkipTaskbar(true);
   }
 
   // Prevent Electron window content from appearing in screenshots/screen sharing.
@@ -406,7 +378,6 @@ ipcMain.handle("ask-ai", async (_event, question) => {
 
 app.whenReady().then(() => {
   createWindow();
-  createTray();
 
   const shortcuts = process.platform === "darwin"
     ? [
